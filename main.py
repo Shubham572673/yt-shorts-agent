@@ -8,11 +8,11 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-GEMINI_KEY = os.environ["GEMINI_API_KEY"]
-PEXELS_KEY = os.environ["PEXELS_API_KEY"]
-YT_CLIENT_ID = os.environ["YT_CLIENT_ID"]
-YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"]
-YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"]
+GEMINI_KEY = os.environ["GEMINI_API_KEY"].strip()
+PEXELS_KEY = os.environ["PEXELS_API_KEY"].strip()
+YT_CLIENT_ID = os.environ["YT_CLIENT_ID"].strip()
+YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"].strip()
+YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"].strip()
 
 def generate_script():
     prompt = """
@@ -22,7 +22,7 @@ def generate_script():
       "title": "Catchy Hindi/Hinglish title with #Shorts (max 70 chars)",
       "description": "Short engaging description with 5 hashtags",
       "narration": "Full spoken Hindi script (around 55-65 words, punchy and engaging)",
-      "search_query": "2-3 English keywords for vertical stock video background (e.g. night city rain, dark motivation, nature mountain)"
+      "search_query": "2-3 simple English keywords for stock video background (e.g. night city, nature rain, mountains)"
     }
     """
     client = genai.Client(api_key=GEMINI_KEY, http_options={"api_version": "v1beta"})
@@ -44,12 +44,22 @@ def create_voiceover(text, out_audio="voice.mp3"):
 
 def download_pexels_video(query, out_video="bg.mp4"):
     headers = {"Authorization": PEXELS_KEY}
-    url = f"https://api.pexels.com/videos/search?query={query}&orientation=portrait&per_page=5"
-    r = requests.get(url, headers=headers).json()
-    videos = r.get("videos", [])
+    urls = [
+        f"https://api.pexels.com/videos/search?query={requests.utils.quote(query)}&orientation=portrait&per_page=5",
+        "https://api.pexels.com/videos/search?query=nature&orientation=portrait&per_page=5",
+        "https://api.pexels.com/videos/popular?per_page=5"
+    ]
+    videos = []
+    for url in urls:
+        resp = requests.get(url, headers=headers)
+        if resp.status_code != 200:
+            print(f"Pexels API error {resp.status_code}: {resp.text}")
+            continue
+        videos = resp.json().get("videos", [])
+        if videos:
+            break
     if not videos:
-        r = requests.get("https://api.pexels.com/videos/search?query=abstract+dark&orientation=portrait&per_page=3", headers=headers).json()
-        videos = r.get("videos", [])
+        raise RuntimeError("Pexels API returned no videos. Check PEXELS_API_KEY in GitHub Secrets.")
     video_files = videos[0]["video_files"]
     hd_files = [v for v in video_files if v.get("width", 0) >= 720 and v.get("file_type") == "video/mp4"]
     chosen = hd_files[0] if hd_files else video_files[0]
@@ -97,8 +107,5 @@ def upload_to_youtube(video_path, title, description):
 
 if __name__ == "__main__":
     data = generate_script()
-    print("Script generated:", data["title"])
-    create_voiceover(data["narration"])
-    download_pexels_video(data["search_query"])
-    assemble_video()
-    upload_to_youtube("short.mp4", data["title"], data["description"])
+    print("
+    
