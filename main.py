@@ -27,12 +27,26 @@ def generate_script():
       "search_query": "2-3 English keywords for vertical stock video background (e.g. night city rain, dark motivation, nature mountain)"
     }
     """
-    res = client.models.generate_content(
-        model="gemini-3.0-flash",
-        contents=prompt,
-        config={"response_mime_type": "application/json"}
-    )
-    return json.loads(res.text)
+    models_to_try = [
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash-preview-05-20",
+        "gemini-2.0-flash",
+        "gemini-flash-latest"
+    ]
+    last_err = None
+    for model_name in models_to_try:
+        try:
+            print(f"Trying model: {model_name}")
+            res = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config={"response_mime_type": "application/json"}
+            )
+            return json.loads(res.text)
+        except Exception as e:
+            print(f"Model {model_name} failed: {e}")
+            last_err = e
+    raise last_err
 
 async def create_voiceover(text, out_audio="voice.mp3"):
     communicate = edge_tts.Communicate(text, voice="hi-IN-MadhurNeural", rate="+8%")
@@ -98,4 +112,4 @@ if __name__ == "__main__":
     download_pexels_video(data["search_query"])
     assemble_video()
     upload_to_youtube("short.mp4", data["title"], data["description"])
-  
+    
