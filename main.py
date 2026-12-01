@@ -33,12 +33,20 @@ Return ONLY valid JSON with these exact keys:
   "narration": "Full spoken Hindi script (65 to 85 words, natural pauses with commas and full stops, no emojis or brackets)",
   "search_queries": ["dark moody city night rain", "person thinking alone silhouette", "abstract cosmos stars motion"]
 }}"""
-    resp = client.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=prompt,
-        config={"response_mime_type": "application/json"}
-    )
-    return json.loads(resp.text)
+    import time
+    for model_name in ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-pro", "gemini-3.8-flash"]:
+        for attempt in range(3):
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config={"response_mime_type": "application/json"}
+                )
+                return json.loads(resp.text)
+            except Exception as e:
+                print(f"Model {model_name} attempt {attempt+1} failed: {e}")
+                time.sleep(8)
+    raise RuntimeError("All Gemini models busy after retries")
 
 async def _tts_async(text, out_audio, out_vtt):
     communicate = edge_tts.Communicate(text, voice="hi-IN-MadhurNeural", rate="+4%", pitch="-2Hz")
