@@ -34,7 +34,7 @@ Return ONLY valid JSON with these exact keys:
   "search_queries": ["dark moody city night rain", "person thinking alone silhouette", "abstract cosmos stars motion"]
 }}"""
     resp = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.8-flash",
         contents=prompt,
         config={"response_mime_type": "application/json"}
     )
