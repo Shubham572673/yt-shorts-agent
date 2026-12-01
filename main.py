@@ -1,88 +1,147 @@
 import os
 import json
-import subprocess
+import random
+import asyncio
 import requests
-from gtts import gTTS
+import subprocess
+import edge_tts
 from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-GEMINI_KEY = os.environ["GEMINI_API_KEY"].strip()
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 PEXELS_KEY = os.environ.get("PEXELS_API_KEY", "").strip()
-YT_CLIENT_ID = os.environ["YT_CLIENT_ID"].strip()
-YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"].strip()
-YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"].strip()
+YT_CLIENT_ID = os.environ.get("YT_CLIENT_ID", "").strip()
+YT_CLIENT_SECRET = os.environ.get("YT_CLIENT_SECRET", "").strip()
+YT_REFRESH_TOKEN = os.environ.get("YT_REFRESH_TOKEN", "").strip()
 
 def generate_script():
-    prompt = """
-    Write a viral 30-second YouTube Shorts script in Hindi (written in Devanagari script) about an amazing psychological fact or life lesson.
-    Return ONLY valid JSON with these exact keys:
-    {
-      "title": "Catchy Hindi/Hinglish title with #Shorts (max 70 chars)",
-      "description": "Short engaging description with 5 hashtags",
-      "narration": "Full spoken Hindi script (around 55-65 words, punchy and engaging)",
-      "search_query": "nature night"
-    }
-    """
-    client = genai.Client(api_key=GEMINI_KEY, http_options={"api_version": "v1beta"})
-    res = client.models.generate_content(
-        model="models/gemini-3-flash-preview",
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    topics = [
+        "dark psychology facts about human behavior in Hindi",
+        "mind-blowing psychology facts about overthinking and silence in Hindi",
+        "powerful stoic life lessons for success in Hindi",
+        "shocking human brain facts in Hindi"
+    ]
+    prompt = f"""Write a viral 35-second YouTube Shorts script in natural conversational Hindi (Devanagari script, mix common English words naturally like mind, focus, psychology).
+Topic: {random.choice(topics)}
+Return ONLY valid JSON with these exact keys:
+{{
+  "title": "Catchy Hindi title under 85 chars with 1 emoji #Shorts",
+  "description": "Engaging 2-line Hindi description with hashtags #Shorts #PsychologyFacts #HindiFacts",
+  "narration": "Full spoken Hindi script (65 to 85 words, natural pauses with commas and full stops, no emojis or brackets)",
+  "search_queries": ["dark moody city night rain", "person thinking alone silhouette", "abstract cosmos stars motion"]
+}}"""
+    resp = client.models.generate_content(
+        model="gemini-2.5-flash",
         contents=prompt,
         config={"response_mime_type": "application/json"}
     )
-    return json.loads(res.text)
+    return json.loads(resp.text)
 
-def create_voiceover(text, out_audio="voice.mp3"):
-    tts = gTTS(text=text, lang="hi", slow=False)
-    tts.save("raw_voice.mp3")
+async def _tts_async(text, out_audio, out_vtt):
+    communicate = edge_tts.Communicate(text, voice="hi-IN-MadhurNeural", rate="+4%", pitch="-2Hz")
+    submaker = edge_tts.SubMaker()
+    with open(out_audio, "wb") as f:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                submaker.feed(chunk)
+    with open(out_vtt, "w", encoding="utf-8") as sf:
+        sf.write(submaker.get_srt())
+
+def create_voiceover(text, out_audio="voice.mp3", out_srt="subs.srt"):
+    asyncio.run(_tts_async(text, out_audio, out_srt))
+    print("Realistic Neural Voiceover + Subtitles generated.")
+
+def download_file(url, dest, headers=None):
+    r = requests.get(url, headers=headers or {"User-Agent": "Mozilla/5.0"}, timeout=25)
+    if r.status_code == 200 and len(r.content) > 50000:
+        with open(dest, "wb") as f:
+            f.write(r.content)
+        return True
+    return False
+
+def get_background_video(queries, out_video="bg.mp4"):
+    clips = []
+    if PEXELS_KEY:
+        headers = {"Authorization": PEXELS_KEY}
+        for q in (queries + ["dark aesthetic night", "abstract particles"]):
+            if len(clips) >= 3:
+                break
+            try:
+                url = f"https://api.pexels.com/videos/search?query={requests.utils.quote(q)}&orientation=portrait&per_page=5"
+                resp = requests.get(url, headers=headers, timeout=15)
+                if resp.status_code == 200:
+                    for vid in resp.json().get("videos", []):
+                        files = [v for v in vid.get("video_files", []) if v.get("file_type") == "video/mp4" and 480 <= v.get("width", 0) <= 1440]
+                        if files:
+                            clip_path = f"clip_{len(clips)}.mp4"
+                            if download_file(files[0]["link"], clip_path):
+                                clips.append(clip_path)
+                                print(f"Downloaded Pexels clip: {clip_path}")
+                                break
+                else:
+                    print("Pexels API status:", resp.status_code, resp.text[:120])
+            except Exception as e:
+                print("Pexels error:", e)
+
+    if not clips:
+        print("Using high-res cinematic image-to-video fallback...")
+        img_urls = [
+            "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1080&q=80",
+            "https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=1080&q=80",
+            "https://images.unsplash.com/photo-1534447677768-be436bb09401?w=1080&q=80"
+        ]
+        for idx, u in enumerate(img_urls):
+            img_p = f"bg_{idx}.jpg"
+            c_p = f"clip_{idx}.mp4"
+            if download_file(u, img_p):
+                subprocess.run([
+                    "ffmpeg", "-y", "-loop", "1", "-i", img_p,
+                    "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0012,1.18)':d=300:s=1080x1920:fps=30",
+                    "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", c_p
+                ], check=True)
+                clips.append(c_p)
+
+    norm_clips = []
+    for i, c in enumerate(clips):
+        nc = f"norm_{i}.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-i", c,
+            "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,eq=brightness=-0.06:contrast=1.12",
+            "-t", "12", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", nc
+        ], check=True)
+        norm_clips.append(nc)
+
+    with open("list.txt", "w") as lf:
+        for _ in range(3):
+            for nc in norm_clips:
+                lf.write(f"file '{nc}'\n")
+
     subprocess.run([
-        "ffmpeg", "-y", "-i", "raw_voice.mp3",
-        "-filter:a", "atempo=1.18",
-        out_audio
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "list.txt",
+        "-c", "copy", out_video
     ], check=True)
+    print("Combined background video ready.")
 
-def get_background_video(query, out_video="bg.mp4"):
-    try:
-        if PEXELS_KEY:
-            headers = {"Authorization": PEXELS_KEY}
-            url = f"https://api.pexels.com/videos/search?query={requests.utils.quote(query)}&orientation=portrait&per_page=3"
-            resp = requests.get(url, headers=headers, timeout=15)
-            if resp.status_code == 200:
-                videos = resp.json().get("videos", [])
-                if videos:
-                    video_files = videos[0]["video_files"]
-                    hd_files = [v for v in video_files if v.get("width", 0) >= 720 and v.get("file_type") == "video/mp4"]
-                    chosen = hd_files[0] if hd_files else video_files[0]
-                    vid_data = requests.get(chosen["link"], timeout=30).content
-                    with open(out_video, "wb") as f:
-                        f.write(vid_data)
-                    print("Downloaded Pexels background video.")
-                    return
-    except Exception as e:
-        print("Pexels skipped, generating fallback background:", e)
-
-    # 100% offline fallback: FFmpeg generates a dark vertical background video
-    subprocess.run([
-        "ffmpeg", "-y",
-        "-f", "lavfi", "-i", "color=c=#0f172a:s=1080x1920:d=40",
-        "-vf", "geq=r='15+10*sin(2*PI*T/10)':g='23+15*cos(2*PI*T/12)':b='42+25*sin(2*PI*T/8)'",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
-        out_video
-    ], check=True)
-    print("Generated fallback background video.")
-
-def assemble_video(bg_video="bg.mp4", audio_file="voice.mp3", final_video="short.mp4"):
+def assemble_video(bg_video="bg.mp4", audio_file="voice.mp3", srt_file="subs.srt", final_video="short.mp4"):
+    vf_filter = "scale=1080:1920"
+    if os.path.exists(srt_file) and os.path.getsize(srt_file) > 10:
+        vf_filter = f"subtitles={srt_file}:force_style='FontName=Noto Sans Devanagari,FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BackColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=65'"
     cmd = [
         "ffmpeg", "-y",
         "-stream_loop", "-1", "-i", bg_video,
         "-i", audio_file,
-        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,eq=brightness=-0.05:contrast=1.1",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+        "-vf", vf_filter,
+        "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-shortest", final_video
     ]
     subprocess.run(cmd, check=True)
+    print("Final Short video rendered successfully.")
 
 def upload_to_youtube(video_path, title, description):
     creds = Credentials(
@@ -97,11 +156,11 @@ def upload_to_youtube(video_path, title, description):
         "snippet": {
             "title": title[:95],
             "description": description,
-            "tags": ["Shorts", "HindiFacts", "Motivation", "Psychology"],
+            "tags": ["Shorts", "HindiFacts", "Psychology", "Motivation"],
             "categoryId": "22"
         },
         "status": {
-            "privacyStatus": "private",
+            "privacyStatus": "public",
             "selfDeclaredMadeForKids": False
         }
     }
@@ -114,7 +173,6 @@ if __name__ == "__main__":
     data = generate_script()
     print("Script generated:", data["title"])
     create_voiceover(data["narration"])
-    get_background_video(data["search_query"])
+    get_background_video(data.get("search_queries", ["dark aesthetic night"]))
     assemble_video()
     upload_to_youtube("short.mp4", data["title"], data["description"])
-    
