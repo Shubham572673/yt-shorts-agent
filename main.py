@@ -17,6 +17,7 @@ YT_CLIENT_SECRET = os.environ.get("YT_CLIENT_SECRET", "").strip()
 YT_REFRESH_TOKEN = os.environ.get("YT_REFRESH_TOKEN", "").strip()
 
 def generate_script():
+    import time
     client = genai.Client(api_key=GEMINI_API_KEY)
     topics = [
         "dark psychology facts about human behavior in Hindi",
@@ -33,9 +34,8 @@ Return ONLY valid JSON with these exact keys:
   "narration": "Full spoken Hindi script (65 to 85 words, natural pauses with commas and full stops, no emojis or brackets)",
   "search_queries": ["dark moody city night rain", "person thinking alone silhouette", "abstract cosmos stars motion"]
 }}"""
-    import time
-    for model_name in ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-pro", "gemini-3.8-flash"]:
-        for attempt in range(3):
+    for model_name in ["gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-3.1-pro-preview"]:
+        for attempt in range(2):
             try:
                 resp = client.models.generate_content(
                     model=model_name,
@@ -45,8 +45,24 @@ Return ONLY valid JSON with these exact keys:
                 return json.loads(resp.text)
             except Exception as e:
                 print(f"Model {model_name} attempt {attempt+1} failed: {e}")
-                time.sleep(8)
-    raise RuntimeError("All Gemini models busy after retries")
+                time.sleep(10)
+
+    print("Using built-in high-retention Hindi script fallback due to API spike.")
+    fallbacks = [
+        {
+            "title": "जो लोग कम बोलते हैं उनकी ये 3 बातें जान लो 🧠 #Shorts",
+            "description": "Psychology says silent people notice everything. #Shorts #PsychologyFacts #HindiFacts",
+            "narration": "साइकोलॉजी कहती है कि जो लोग बहुत कम बोलते हैं, उनका दिमाग सबसे तेज़ चलता है। ऐसे लोग हर छोटी बात को नोटिस करते हैं, लेकिन रिएक्ट तभी करते हैं जब ज़रूरत हो। वे दिखावे से दूर रहते हैं और अपनी एनर्जी सिर्फ अपने लक्ष्य पर लगाते हैं। अगर आप भी शांत रहना पसंद करते हैं, तो यह आपकी सबसे बड़ी ताकत है।",
+            "search_queries": ["dark moody city night rain", "person thinking alone silhouette", "abstract cosmos stars motion"]
+        },
+        {
+            "title": "Overthinking को 30 सेकंड में कैसे रोकें? 🛑 #Shorts",
+            "description": "Stop overthinking with this simple psychological trick. #Shorts #Mindset #HindiFacts",
+            "narration": "जब आपका दिमाग एक ही बात को बार-बार सोचने लगे, तो समझ जाइए कि आप भविष्य को कंट्रोल करने की कोशिश कर रहे हैं। साइकोलॉजी के अनुसार, लिखने से दिमाग का तनाव तुरंत आधा हो जाता है। जो भी डर मन में चल रहा है, उसे एक कागज़ पर लिख दें। आपका दिमाग शांत हो जाएगा और फोकस वापस आ जाएगा।",
+            "search_queries": ["night rain window aesthetic", "lonely man walking night city", "stars galaxy dark sky"]
+        }
+    ]
+    return random.choice(fallbacks)
 
 async def _tts_async(text, out_audio, out_vtt):
     communicate = edge_tts.Communicate(text, voice="hi-IN-MadhurNeural", rate="+4%", pitch="-2Hz")
