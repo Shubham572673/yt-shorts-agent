@@ -16,7 +16,6 @@ YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"]
 YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"]
 
 def generate_script():
-    client = genai.Client(api_key=GEMINI_KEY)
     prompt = """
     Write a viral 30-second YouTube Shorts script in Hindi (written in Devanagari script) about an amazing psychological fact or life lesson.
     Return ONLY valid JSON with these exact keys:
@@ -27,26 +26,35 @@ def generate_script():
       "search_query": "2-3 English keywords for vertical stock video background (e.g. night city rain, dark motivation, nature mountain)"
     }
     """
-    models_to_try = [
-        "gemini-3-flash-preview",
-        "gemini-2.5-flash-preview-05-20",
-        "gemini-2.0-flash",
-        "gemini-flash-latest"
-    ]
-    last_err = None
-    for model_name in models_to_try:
+    for api_ver in ["v1beta", "v1"]:
         try:
-            print(f"Trying model: {model_name}")
-            res = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config={"response_mime_type": "application/json"}
-            )
-            return json.loads(res.text)
+            client = genai.Client(api_key=GEMINI_KEY, http_options={"api_version": api_ver})
+            available_models = []
+            for m in client.models.list():
+                name = getattr(m, "name", "")
+                if "flash" in name.lower() and "image" not in name.lower() and "audio" not in name.lower():
+                    available_models.append(name)
+            print(f"API {api_ver} available flash models:", available_models)
+            
+            candidates = ["models/gemini-3-flash-preview", "models/gemini-3.0-flash"] + available_models
+            seen = set()
+            for model_name in candidates:
+                if model_name in seen:
+                    continue
+                seen.add(model_name)
+                try:
+                    print(f"Trying {model_name} on {api_ver}...")
+                    res = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config={"response_mime_type": "application/json"}
+                    )
+                    return json.loads(res.text)
+                except Exception as e:
+                    print(f"Failed {model_name}: {e}")
         except Exception as e:
-            print(f"Model {model_name} failed: {e}")
-            last_err = e
-    raise last_err
+            print(f"Client {api_ver} error: {e}")
+    raise RuntimeError("No working Gemini model found for this API key.")
 
 async def create_voiceover(text, out_audio="voice.mp3"):
     communicate = edge_tts.Communicate(text, voice="hi-IN-MadhurNeural", rate="+8%")
