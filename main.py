@@ -1,9 +1,8 @@
 import os
 import json
-import asyncio
 import subprocess
 import requests
-import edge_tts
+from gtts import gTTS
 from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -26,39 +25,22 @@ def generate_script():
       "search_query": "2-3 English keywords for vertical stock video background (e.g. night city rain, dark motivation, nature mountain)"
     }
     """
-    for api_ver in ["v1beta", "v1"]:
-        try:
-            client = genai.Client(api_key=GEMINI_KEY, http_options={"api_version": api_ver})
-            available_models = []
-            for m in client.models.list():
-                name = getattr(m, "name", "")
-                if "flash" in name.lower() and "image" not in name.lower() and "audio" not in name.lower():
-                    available_models.append(name)
-            print(f"API {api_ver} available flash models:", available_models)
-            
-            candidates = ["models/gemini-3-flash-preview", "models/gemini-3.0-flash"] + available_models
-            seen = set()
-            for model_name in candidates:
-                if model_name in seen:
-                    continue
-                seen.add(model_name)
-                try:
-                    print(f"Trying {model_name} on {api_ver}...")
-                    res = client.models.generate_content(
-                        model=model_name,
-                        contents=prompt,
-                        config={"response_mime_type": "application/json"}
-                    )
-                    return json.loads(res.text)
-                except Exception as e:
-                    print(f"Failed {model_name}: {e}")
-        except Exception as e:
-            print(f"Client {api_ver} error: {e}")
-    raise RuntimeError("No working Gemini model found for this API key.")
+    client = genai.Client(api_key=GEMINI_KEY, http_options={"api_version": "v1beta"})
+    res = client.models.generate_content(
+        model="models/gemini-3-flash-preview",
+        contents=prompt,
+        config={"response_mime_type": "application/json"}
+    )
+    return json.loads(res.text)
 
-async def create_voiceover(text, out_audio="voice.mp3"):
-    communicate = edge_tts.Communicate(text, voice="hi-IN-MadhurNeural", rate="+8%")
-    await communicate.save(out_audio)
+def create_voiceover(text, out_audio="voice.mp3"):
+    tts = gTTS(text=text, lang="hi", slow=False)
+    tts.save("raw_voice.mp3")
+    subprocess.run([
+        "ffmpeg", "-y", "-i", "raw_voice.mp3",
+        "-filter:a", "atempo=1.18",
+        out_audio
+    ], check=True)
 
 def download_pexels_video(query, out_video="bg.mp4"):
     headers = {"Authorization": PEXELS_KEY}
@@ -116,8 +98,7 @@ def upload_to_youtube(video_path, title, description):
 if __name__ == "__main__":
     data = generate_script()
     print("Script generated:", data["title"])
-    asyncio.run(create_voiceover(data["narration"]))
+    create_voiceover(data["narration"])
     download_pexels_video(data["search_query"])
     assemble_video()
     upload_to_youtube("short.mp4", data["title"], data["description"])
-    
