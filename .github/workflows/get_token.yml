@@ -1,0 +1,23 @@
+name: Get Refresh Token
+
+on:
+  workflow_dispatch:
+
+jobs:
+  get-token:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate Refresh Token
+        run: |
+          python3 -c '
+          import requests
+          res = requests.post("https://oauth2.googleapis.com/token", data={
+              "code": "PASTE_YOUR_NEW_4_0A_CODE_HERE",
+              "client_id": "${{ secrets.YT_CLIENT_ID }}",
+              "client_secret": "${{ secrets.YT_CLIENT_SECRET }}",
+              "redirect_uri": "https://developers.google.com/oauthplayground",
+              "grant_type": "authorization_code"
+          })
+          print("RESPONSE:", res.json())
+          '
+          
